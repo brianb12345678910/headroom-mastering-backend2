@@ -80,4 +80,4 @@ Document high-level endpoints here, e.g.:
 Specify the repository license (e.g., MIT). Add a LICENSE file.
 
 ## Maintainers / Contact
-- Your name or team contact and preferred contact method.
+- Brian berger, Eleete productions are sole proprietors of this pending app
