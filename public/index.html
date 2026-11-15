@@ -9,38 +9,32 @@
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <div>
-          <p class="eyebrow">Audio workflow</p>
-          <h1>Headroom Mastering</h1>
-        </div>
+        <div><p class="eyebrow">Audio workflow</p><h1>Headroom Mastering</h1></div>
         <span class="status-pill" id="service-status">Checking backend…</span>
       </header>
       <main class="layout">
         <section class="panel">
           <h2>Master a track</h2>
-          <p class="help-text">Upload an audio file. Processing runs on the server with FFmpeg.</p>
+          <p class="help-text">Choose a streaming target. Processing measures loudness first, then renders a 24-bit WAV with a -1 dBTP ceiling. No EQ or compression is applied.</p>
           <form id="job-form">
             <label>Track title<input type="text" id="title" name="title" placeholder="Defaults to filename" maxlength="120" /></label>
             <label>Artist<input type="text" id="artist" name="artist" placeholder="Artist name" maxlength="120" /></label>
-            <label>Mastering profile
+            <label>Streaming profile
               <select id="masteringProfile" name="masteringProfile">
-                <option value="balanced">Balanced</option><option value="warm">Warm</option>
-                <option value="loud">Loud</option><option value="transparent">Transparent</option>
+                <option value="spotify">Spotify — -14 LUFS / -1 dBTP</option>
+                <option value="apple">Apple Music — -16 LUFS / -1 dBTP</option>
               </select>
             </label>
             <label>Audio file (WAV, MP3, FLAC, M4A, AAC, OGG, AIFF; max 200 MB)
               <input type="file" id="audio" name="audio" accept="audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.aiff,.aif" required />
             </label>
-            <button type="submit" id="submit-button">Upload and master</button>
+            <button type="submit" id="submit-button">Upload and process</button>
             <p id="form-message" class="help-text" role="status"></p>
           </form>
         </section>
-        <section class="panel">
-          <h2>Recent jobs</h2>
-          <div id="jobs-list" class="jobs-list"><p class="empty-state">Loading jobs…</p></div>
-        </section>
+        <section class="panel"><h2>Recent jobs</h2><div id="jobs-list" class="jobs-list"><p class="empty-state">Loading jobs…</p></div></section>
       </main>
-      <footer class="help-text">Demo mastering chain; always listen and verify the result before release.</footer>
+      <footer class="help-text">Streaming targets are normalization references, not official upload requirements. Always audition and verify masters before release.</footer>
     </div>
     <script src="/app.js"></script>
   </body>

@@ -1,34 +1,31 @@
 # Headroom Mastering Backend 2
 
-A small Node.js/Express audio mastering demo with browser upload, a persistent local job queue, FFmpeg processing, and WAV downloads.
+Node.js/Express audio upload and processing demo with a persistent local worker queue, two-pass FFmpeg loudness normalization, and WAV downloads.
 
-## Requirements
-- Node.js 18 or newer
-- FFmpeg available on your `PATH` (`ffmpeg -version` should work). On Windows, set `FFMPEG_PATH` in `.env` to the full path to `ffmpeg.exe` if needed.
+## Profiles
+- Spotify target profile: -14 LUFS integrated, -1 dBTP ceiling.
+- Apple Music target profile: -16 LUFS integrated, -1 dBTP ceiling.
 
-## Run locally
+These are mastering targets for this app, not platform upload requirements or official endorsements. Streaming services apply playback normalization themselves. A LUFS target cannot be reached for every source without changing dynamics or exceeding the peak ceiling; the job reports measured input and output loudness. This pipeline does not apply EQ, compression, or analog-console emulation, preserving the source tone and dynamics as far as loudness/peak processing permits. No mastering process can guarantee zero audible change or distortion for every input; audition and verify results before release.
+
+## Requirements and run
+- Node.js 18+
+- FFmpeg on PATH (`ffmpeg -version`), or configure `FFMPEG_PATH` in `.env`.
+
 ```bash
 npm install
 cp .env.example .env
 npm start
 ```
-Open http://localhost:3000. Choose an audio file and submit a job. Completed output is a 24-bit, 44.1 kHz WAV available from the job card.
+Open http://localhost:3000.
 
-Supported extensions: WAV, MP3, FLAC, M4A, AAC, OGG, AIFF. Upload limit defaults to 200 MB and can be changed with `MAX_UPLOAD_MB`.
+Supported uploads: WAV, MP3, FLAC, M4A, AAC, OGG, AIFF. Upload limit defaults to 200 MB (`MAX_UPLOAD_MB`). Inputs are stored in `uploads/input/`, output WAVs in `uploads/output/`, and job state in `data/jobs.json`.
 
-## Processing and storage
-- Original uploads: `uploads/input/`
-- Mastered files: `uploads/output/`
-- Persisted queue/job metadata: `data/jobs.json`
-- One local worker processes jobs sequentially. Queued work is resumed after restart when the input file is present.
-- FFmpeg applies profile-specific EQ (warm) and loudness normalization (`loudnorm`), then encodes a WAV. Profiles are starting points, not a substitute for critical listening or a professional mastering engineer.
-- Files and metadata stay on the local server. This single-process local queue is not intended for multi-instance or public untrusted deployments.
+The local worker processes jobs sequentially. FFmpeg analyzes each input in pass one, then renders a 24-bit, 44.1 kHz WAV in pass two using the selected integrated-loudness and true-peak targets. The UI shows measured input/output values and provides a download link. This local, single-process setup is a prototype, not a production mastering or multi-instance job system.
 
 ## API
-- `GET /api/health` — service health
-- `GET /api/jobs` — list jobs
-- `GET /api/jobs/:id` — inspect a job
-- `POST /api/jobs` — multipart form upload with fields `audio` (file), `title` (optional), `artist` (optional), and `masteringProfile` (`balanced`, `warm`, `loud`, `transparent`)
-- `GET /api/jobs/:id/download` — download completed WAV output
-
-A job may be `queued`, `processing`, `completed`, or `failed`. Invalid/corrupt audio or a missing FFmpeg installation will produce a failed job with an error message.
+- `GET /api/health`
+- `GET /api/jobs`
+- `GET /api/jobs/:id`
+- `POST /api/jobs` multipart form fields: `audio`, optional `title`, optional `artist`, `masteringProfile` (`spotify` or `apple`)
+- `GET /api/jobs/:id/download`

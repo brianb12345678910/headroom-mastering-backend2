@@ -14,7 +14,6 @@ async function checkHealth() {
     serviceStatus.textContent = 'Backend offline';
   }
 }
-
 function addText(parent, tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -22,7 +21,6 @@ function addText(parent, tag, className, text) {
   parent.appendChild(element);
   return element;
 }
-
 function renderJobs(jobs) {
   jobsList.replaceChildren();
   if (!jobs.length) {
@@ -38,8 +36,11 @@ function renderJobs(jobs) {
     addText(header, 'span', `job-status status-${job.status}`, job.status);
     card.appendChild(header);
     addText(card, 'p', 'meta', `Artist: ${job.artist}`);
-    addText(card, 'p', 'meta', `Profile: ${job.masteringProfile}`);
+    addText(card, 'p', 'meta', `Profile: ${job.profileLabel || job.masteringProfile}`);
     addText(card, 'p', 'meta', `Input: ${job.inputFileName}`);
+    if (job.targetLufs !== undefined) addText(card, 'p', 'meta', `Target: ${job.targetLufs} LUFS / ${job.truePeak} dBTP`);
+    if (job.measuredInputLufs !== undefined) addText(card, 'p', 'meta', `Input measured: ${job.measuredInputLufs} LUFS / ${job.measuredInputTruePeak} dBTP`);
+    if (job.measuredOutputLufs !== undefined) addText(card, 'p', 'meta', `Output measured: ${job.measuredOutputLufs} LUFS / ${job.measuredOutputTruePeak} dBTP`);
     if (job.summary) addText(card, 'p', 'meta', job.summary);
     if (job.error) addText(card, 'p', 'error-text', job.error);
     if (job.downloadUrl) {
@@ -52,7 +53,6 @@ function renderJobs(jobs) {
     jobsList.appendChild(card);
   }
 }
-
 async function loadJobs() {
   try {
     const response = await fetch(`${apiBase}/jobs`);
@@ -64,7 +64,6 @@ async function loadJobs() {
     addText(jobsList, 'p', 'empty-state', 'Unable to load jobs right now.');
   }
 }
-
 jobForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!jobForm.elements.audio.files.length) {
@@ -86,7 +85,6 @@ jobForm.addEventListener('submit', async (event) => {
     submitButton.disabled = false;
   }
 });
-
 checkHealth();
 loadJobs();
 setInterval(loadJobs, 2500);
