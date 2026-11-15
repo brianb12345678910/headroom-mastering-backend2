@@ -1,2 +1,6 @@
-PORT=3000
-NODE_ENV=development
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+npm-debug.log*
