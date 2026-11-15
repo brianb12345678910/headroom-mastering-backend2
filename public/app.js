@@ -1,94 +1,92 @@
 const apiBase = '/api';
-
 const serviceStatus = document.getElementById('service-status');
 const jobsList = document.getElementById('jobs-list');
 const jobForm = document.getElementById('job-form');
+const submitButton = document.getElementById('submit-button');
+const formMessage = document.getElementById('form-message');
 
 async function checkHealth() {
   try {
     const response = await fetch(`${apiBase}/health`);
     const result = await response.json();
-
-    if (result.ok) {
-      serviceStatus.textContent = 'Backend online';
-      serviceStatus.style.background = 'rgba(34, 197, 94, 0.12)';
-      serviceStatus.style.color = '#bbf7d0';
-    }
-  } catch (error) {
+    serviceStatus.textContent = result.ok ? 'Backend online · FFmpeg worker' : 'Backend unavailable';
+  } catch (_error) {
     serviceStatus.textContent = 'Backend offline';
-    serviceStatus.style.background = 'rgba(239, 68, 68, 0.12)';
-    serviceStatus.style.color = '#fecaca';
   }
 }
 
+function addText(parent, tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  element.textContent = text;
+  parent.appendChild(element);
+  return element;
+}
+
 function renderJobs(jobs) {
-  if (!jobs || jobs.length === 0) {
-    jobsList.innerHTML = '<p class="empty-state">No jobs yet. Submit a mastering job to get started.</p>';
+  jobsList.replaceChildren();
+  if (!jobs.length) {
+    addText(jobsList, 'p', 'empty-state', 'No jobs yet. Upload a track to get started.');
     return;
   }
-
-  jobsList.innerHTML = jobs
-    .map(
-      (job) => `
-        <article class="job-card">
-          <div class="job-card-header">
-            <div class="job-title">${job.title}</div>
-            <span class="job-status status-${job.status}">${job.status}</span>
-          </div>
-          <p class="meta">Artist: ${job.artist}</p>
-          <p class="meta">Profile: ${job.masteringProfile}</p>
-          <p class="meta">Input: ${job.inputFileName}</p>
-          ${job.outputFileName ? `<p class="meta">Output: ${job.outputFileName}</p>` : ''}
-          ${job.summary ? `<p class="meta">${job.summary}</p>` : ''}
-        </article>
-      `
-    )
-    .join('');
+  for (const job of jobs) {
+    const card = document.createElement('article');
+    card.className = 'job-card';
+    const header = document.createElement('div');
+    header.className = 'job-card-header';
+    addText(header, 'div', 'job-title', job.title);
+    addText(header, 'span', `job-status status-${job.status}`, job.status);
+    card.appendChild(header);
+    addText(card, 'p', 'meta', `Artist: ${job.artist}`);
+    addText(card, 'p', 'meta', `Profile: ${job.masteringProfile}`);
+    addText(card, 'p', 'meta', `Input: ${job.inputFileName}`);
+    if (job.summary) addText(card, 'p', 'meta', job.summary);
+    if (job.error) addText(card, 'p', 'error-text', job.error);
+    if (job.downloadUrl) {
+      const link = document.createElement('a');
+      link.className = 'download-link';
+      link.href = job.downloadUrl;
+      link.textContent = 'Download mastered WAV';
+      card.appendChild(link);
+    }
+    jobsList.appendChild(card);
+  }
 }
 
 async function loadJobs() {
   try {
     const response = await fetch(`${apiBase}/jobs`);
+    if (!response.ok) throw new Error('Could not load jobs');
     const data = await response.json();
     renderJobs(data.jobs || []);
-  } catch (error) {
-    jobsList.innerHTML = '<p class="empty-state">Unable to load jobs right now.</p>';
+  } catch (_error) {
+    jobsList.replaceChildren();
+    addText(jobsList, 'p', 'empty-state', 'Unable to load jobs right now.');
   }
 }
 
 jobForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-
-  const formData = new FormData(jobForm);
-  const payload = {
-    title: formData.get('title'),
-    artist: formData.get('artist'),
-    masteringProfile: formData.get('masteringProfile'),
-    inputFileName: formData.get('inputFileName') || 'upload.wav'
-  };
-
+  if (!jobForm.elements.audio.files.length) {
+    formMessage.textContent = 'Choose an audio file first.';
+    return;
+  }
+  submitButton.disabled = true;
+  formMessage.textContent = 'Uploading audio…';
   try {
-    const response = await fetch(`${apiBase}/jobs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-
+    const response = await fetch(`${apiBase}/jobs`, { method: 'POST', body: new FormData(jobForm) });
     const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || 'Unable to submit job');
-    }
-
+    if (!response.ok) throw new Error(result.error || 'Unable to submit job');
+    formMessage.textContent = 'Upload complete. Your job is queued.';
     jobForm.reset();
     await loadJobs();
   } catch (error) {
-    alert(error.message || 'Something went wrong');
+    formMessage.textContent = error.message || 'Something went wrong.';
+  } finally {
+    submitButton.disabled = false;
   }
 });
 
 checkHealth();
 loadJobs();
-setInterval(() => {
-  loadJobs();
-}, 2000);
+setInterval(loadJobs, 2500);

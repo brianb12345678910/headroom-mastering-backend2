@@ -15,50 +15,33 @@
         </div>
         <span class="status-pill" id="service-status">Checking backend…</span>
       </header>
-
       <main class="layout">
         <section class="panel">
-          <h2>New mastering job</h2>
-
+          <h2>Master a track</h2>
+          <p class="help-text">Upload an audio file. Processing runs on the server with FFmpeg.</p>
           <form id="job-form">
-            <label>
-              Track title
-              <input type="text" id="title" name="title" placeholder="Midnight Echo" required />
-            </label>
-
-            <label>
-              Artist
-              <input type="text" id="artist" name="artist" placeholder="The Blue Hour" />
-            </label>
-
-            <label>
-              Mastering profile
+            <label>Track title<input type="text" id="title" name="title" placeholder="Defaults to filename" maxlength="120" /></label>
+            <label>Artist<input type="text" id="artist" name="artist" placeholder="Artist name" maxlength="120" /></label>
+            <label>Mastering profile
               <select id="masteringProfile" name="masteringProfile">
-                <option value="balanced">Balanced</option>
-                <option value="warm">Warm</option>
-                <option value="loud">Loud</option>
-                <option value="transparent">Transparent</option>
+                <option value="balanced">Balanced</option><option value="warm">Warm</option>
+                <option value="loud">Loud</option><option value="transparent">Transparent</option>
               </select>
             </label>
-
-            <label>
-              Input file
-              <input type="text" id="inputFileName" name="inputFileName" placeholder="mix.wav" />
+            <label>Audio file (WAV, MP3, FLAC, M4A, AAC, OGG, AIFF; max 200 MB)
+              <input type="file" id="audio" name="audio" accept="audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.aiff,.aif" required />
             </label>
-
-            <button type="submit">Submit mastering job</button>
+            <button type="submit" id="submit-button">Upload and master</button>
+            <p id="form-message" class="help-text" role="status"></p>
           </form>
         </section>
-
         <section class="panel">
           <h2>Recent jobs</h2>
-          <div id="jobs-list" class="jobs-list">
-            <p class="empty-state">Loading jobs…</p>
-          </div>
+          <div id="jobs-list" class="jobs-list"><p class="empty-state">Loading jobs…</p></div>
         </section>
       </main>
+      <footer class="help-text">Demo mastering chain; always listen and verify the result before release.</footer>
     </div>
-
     <script src="/app.js"></script>
   </body>
 </html>
