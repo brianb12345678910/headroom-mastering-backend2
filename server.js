@@ -10,9 +10,12 @@ require('dotenv').config();
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 const root = __dirname;
-const inputDir = path.join(root, 'uploads', 'input');
-const outputDir = path.join(root, 'uploads', 'output');
-const dataDir = path.join(root, 'data');
+// DATA_DIR points uploads + job data at a persistent volume in production
+// (e.g. /data on Fly.io or Railway). Defaults to the app folder locally.
+const dataRoot = process.env.DATA_DIR || root;
+const inputDir = path.join(dataRoot, 'uploads', 'input');
+const outputDir = path.join(dataRoot, 'uploads', 'output');
+const dataDir = path.join(dataRoot, 'data');
 const jobsFile = path.join(dataDir, 'jobs.json');
 const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
 const maxUploadBytes = (Number(process.env.MAX_UPLOAD_MB) || 200) * 1024 * 1024;
