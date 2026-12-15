@@ -22,6 +22,24 @@ const profiles = {
   apple: { label: 'Apple Music', target: -16, truePeak: -1, lra: 11 }
 };
 
+// --- Stripe paywall -------------------------------------------------------
+// $15 per mastered download. The paywall turns on when STRIPE_SECRET_KEY is
+// set; without it the app behaves as before (free download) so local dev
+// still works. Set PRICE_CENTS to change the price.
+const priceCents = Number(process.env.PRICE_CENTS) || 1500;
+const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
+const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+const paywallEnabled = Boolean(stripeSecretKey);
+const stripe = paywallEnabled ? require('stripe')(stripeSecretKey) : null;
+if (!paywallEnabled) {
+  console.warn('STRIPE_SECRET_KEY not set: paywall OFF, downloads are free.');
+}
+
+function baseUrl(req) {
+  if (process.env.PUBLIC_BASE_URL) return process.env.PUBLIC_BASE_URL.replace(/\/$/, '');
+  return `${req.protocol}://${req.get('host')}`;
+}
+
 for (const dir of [inputDir, outputDir, dataDir]) fs.mkdirSync(dir, { recursive: true });
 
 function loadJobs() {
@@ -65,11 +83,40 @@ const upload = multer({
 });
 
 app.use(cors());
+
+// Stripe webhook needs the raw body, so it is registered before express.json.
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  if (!paywallEnabled) return res.status(503).json({ error: 'Stripe is not configured.' });
+  let event;
+  try {
+    event = stripeWebhookSecret
+      ? stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], stripeWebhookSecret)
+      : JSON.parse(req.body.toString('utf8'));
+  } catch (error) {
+    return res.status(400).json({ error: `Webhook error: ${error.message}` });
+  }
+  if (event.type === 'checkout.session.completed') {
+    const session = event.data.object;
+    if (session.payment_status === 'paid') markJobPaid(session.metadata && session.metadata.jobId, session.id);
+  }
+  res.json({ received: true });
+});
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(root, 'public')));
 
+function markJobPaid(jobId, sessionId) {
+  const job = jobs.find((item) => item.id === jobId);
+  if (!job || job.paid) return false;
+  job.paid = true;
+  job.paidAt = new Date().toISOString();
+  job.stripeSessionId = sessionId || null;
+  saveJobs();
+  return true;
+}
+
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, status: 'healthy', service: 'headroom-mastering-backend2', worker: 'ffmpeg', timestamp: new Date().toISOString() });
+  res.json({ ok: true, status: 'healthy', service: 'headroom-mastering-backend2', worker: 'ffmpeg', paywall: paywallEnabled, priceCents, timestamp: new Date().toISOString() });
 });
 app.get('/api/jobs', (_req, res) => res.json({ jobs: jobs.map(publicJob) }));
 app.get('/api/jobs/:id', (req, res) => {
@@ -77,11 +124,79 @@ app.get('/api/jobs/:id', (req, res) => {
   if (!job) return res.status(404).json({ error: 'Job not found' });
   res.json({ job: publicJob(job) });
 });
+
+// Watermarked preview: hear the finished master before paying.
+app.get('/api/jobs/:id/preview', (req, res) => {
+  const job = jobs.find((item) => item.id === req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (job.status !== 'completed' || !job.previewPath || !fs.existsSync(job.previewPath)) {
+    return res.status(409).json({ error: 'The preview is not ready yet.' });
+  }
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Content-Disposition', 'inline');
+  fs.createReadStream(job.previewPath).pipe(res);
+});
+
+// Start a Stripe Checkout session for this job's download.
+app.post('/api/jobs/:id/checkout', async (req, res) => {
+  const job = jobs.find((item) => item.id === req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (job.status !== 'completed') return res.status(409).json({ error: 'The mastered output is not ready yet.' });
+  if (!paywallEnabled) return res.status(503).json({ error: 'Payments are not configured yet.' });
+  if (job.paid) return res.json({ alreadyPaid: true });
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      payment_method_types: ['card'],
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: 'usd',
+          unit_amount: priceCents,
+          product_data: {
+            name: `Mastered track: ${job.title}`,
+            description: `${job.profileLabel} master (${job.targetLufs} LUFS / ${job.truePeak} dBTP), 24-bit WAV download`
+          }
+        }
+      }],
+      metadata: { jobId: job.id },
+      success_url: `${baseUrl(req)}/?paid=${encodeURIComponent(job.id)}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${baseUrl(req)}/?cancelled=${encodeURIComponent(job.id)}`
+    });
+    res.json({ url: session.url });
+  } catch (error) {
+    res.status(502).json({ error: `Could not start checkout: ${error.message}` });
+  }
+});
+
+// Confirm payment on return from Stripe (covers webhook delay / local dev).
+app.get('/api/jobs/:id/verify', async (req, res) => {
+  const job = jobs.find((item) => item.id === req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (job.paid) return res.json({ paid: true });
+  if (!paywallEnabled) return res.status(503).json({ error: 'Payments are not configured yet.' });
+  const sessionId = String(req.query.session_id || '');
+  if (!sessionId) return res.status(400).json({ error: 'Missing session_id.' });
+  try {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.payment_status === 'paid' && session.metadata && session.metadata.jobId === job.id) {
+      markJobPaid(job.id, session.id);
+      return res.json({ paid: true });
+    }
+    return res.json({ paid: false });
+  } catch (error) {
+    return res.status(502).json({ error: `Could not verify payment: ${error.message}` });
+  }
+});
+
 app.get('/api/jobs/:id/download', (req, res) => {
   const job = jobs.find((item) => item.id === req.params.id);
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.status !== 'completed' || !job.outputPath || !fs.existsSync(job.outputPath)) {
     return res.status(409).json({ error: 'The mastered output is not ready yet.' });
+  }
+  if (paywallEnabled && !job.paid) {
+    return res.status(402).json({ error: 'Payment required. Listen to the preview, then pay to download the master.', priceCents });
   }
   res.download(job.outputPath, job.outputFileName);
 });
@@ -106,6 +221,7 @@ app.post('/api/jobs', upload.single('audio'), (req, res) => {
     inputFileName: path.basename(req.file.originalname),
     inputPath: req.file.path,
     status: 'queued',
+    paid: false,
     createdAt: new Date().toISOString()
   };
   jobs.unshift(job);
@@ -125,8 +241,17 @@ app.use((error, _req, res, _next) => {
 app.get('*', (_req, res) => res.sendFile(path.join(root, 'public', 'index.html')));
 
 function publicJob(job) {
-  const { inputPath, outputPath, ...safe } = job;
-  if (job.status === 'completed') safe.downloadUrl = `/api/jobs/${encodeURIComponent(job.id)}/download`;
+  const { inputPath, outputPath, previewPath, stripeSessionId, ...safe } = job;
+  safe.priceCents = priceCents;
+  safe.paywall = paywallEnabled;
+  if (job.status === 'completed') {
+    if (previewPath && fs.existsSync(previewPath)) {
+      safe.previewUrl = `/api/jobs/${encodeURIComponent(job.id)}/preview`;
+    }
+    if (!paywallEnabled || job.paid) {
+      safe.downloadUrl = `/api/jobs/${encodeURIComponent(job.id)}/download`;
+    }
+  }
   return safe;
 }
 
@@ -149,6 +274,24 @@ function parseLoudnorm(stderr) {
     if (!Number.isFinite(Number(data[key]))) throw new Error('FFmpeg returned incomplete loudness analysis data.');
   }
   return data;
+}
+
+// Full-length MP3 preview with a soft beep every 15 seconds, so the master
+// can be auditioned before paying without giving away a clean copy.
+async function renderPreview(job, outputPath) {
+  const previewPath = path.join(outputDir, `${job.id}-preview.mp3`);
+  const beep = "volume='if(lt(mod(t\\,15)\\,0.35)\\,0.12\\,0)':eval=frame";
+  await runFfmpeg([
+    '-hide_banner', '-nostdin', '-y',
+    '-i', outputPath,
+    '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=44100',
+    '-filter_complex', `[1:a]${beep}[beep];[0:a][beep]amix=inputs=2:duration=first:dropout_transition=0[a]`,
+    '-map', '[a]', '-c:a', 'libmp3lame', '-b:a', '160k', previewPath
+  ]);
+  if (!fs.existsSync(previewPath) || fs.statSync(previewPath).size <= 1024) {
+    throw new Error('Preview render did not produce a valid MP3.');
+  }
+  return previewPath;
 }
 
 let workerRunning = false;
@@ -185,9 +328,16 @@ async function processQueue() {
     ]);
     if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size <= 44) throw new Error('FFmpeg did not create a valid output WAV.');
     const rendered = parseLoudnorm(renderLog);
-    job.status = 'completed';
     job.outputFileName = outputName;
     job.outputPath = outputPath;
+    try {
+      job.previewPath = await renderPreview(job, outputPath);
+    } catch (previewError) {
+      // A failed preview should not fail the master itself.
+      job.previewPath = null;
+      console.warn(`Preview render failed for job ${job.id}: ${previewError.message}`);
+    }
+    job.status = 'completed';
     job.measuredInputLufs = Number(measured.input_i);
     job.measuredInputTruePeak = Number(measured.input_tp);
     job.measuredOutputLufs = Number(rendered.input_i);
@@ -206,7 +356,7 @@ async function processQueue() {
 }
 
 const server = app.listen(port, () => {
-  console.log(`Headroom Mastering running at http://localhost:${port}`);
+  console.log(`Headroom Mastering running at http://localhost:${port} (paywall ${paywallEnabled ? `ON, $${(priceCents / 100).toFixed(2)} per master` : 'OFF'})`);
   processQueue();
 });
 function shutdown() {

@@ -1,18 +1,1 @@
-{
-  "name": "headroom-mastering-backend2",
-  "version": "1.1.0",
-  "description": "Audio mastering demo with a browser UI and FFmpeg worker queue",
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js"
-  },
-  "keywords": ["audio", "mastering", "ffmpeg", "express"],
-  "license": "MIT",
-  "dependencies": {
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
-    "multer": "^1.4.5-lts.1"
-  }
-}
+{"dependencies":{"cors":"^2.8.5","dotenv":"^16.4.5","express":"^4.19.2","multer":"^1.4.5-lts.1","stripe":"^17.0.0"},"description":"Audio mastering with a browser UI, FFmpeg worker queue, and Stripe paywall ($15 per download)","keywords":["audio","mastering","ffmpeg","express","stripe"],"license":"MIT","main":"server.js","name":"headroom-mastering-backend2","scripts":{"dev":"node --watch server.js","start":"node server.js"},"version":"1.2.0"}
